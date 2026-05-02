@@ -2800,30 +2800,81 @@ async function 生成随机IP(request, count = 16, 指定端口 = -1, TLS = true
 		'17816': { file: 'cu', name: 'CF联通优选' },
 		'4134': { file: 'ct', name: 'CF电信优选' },
 	};
+
 	const asn = request.cf.asn, isp = ISP配置[asn];
-	const cidr_url = isp ? `https://raw.githubusercontent.com/cmliu/cmliu/main/CF-CIDR/${isp.file}.txt` : 'https://raw.githubusercontent.com/cmliu/cmliu/main/CF-CIDR.txt';
-	const cfname = isp?.name || 'CF官方优选';
-	const cfport = TLS ? [443, 2053, 2083, 2087, 2096, 8443] : [80, 8080, 8880, 2052, 2082, 2086, 2095];
+	const cidr_url = isp
+		? `https://raw.githubusercontent.com/cmliu/cmliu/main/CF-CIDR/${isp.file}.txt`
+		: 'https://raw.githubusercontent.com/cmliu/cmliu/main/CF-CIDR.txt';
+
+	const cfname = isp?.name || 'CF_频道测试';
+	const cfport = TLS
+		? [443, 2053, 2083, 2087, 2096, 8443]
+		: [80, 8080, 8880, 2052, 2082, 2086, 2095];
+
 	let cidrList = [];
-	try { const res = await fetch(cidr_url); cidrList = res.ok ? await 整理成数组(await res.text()) : ['104.16.0.0/13'] } catch { cidrList = ['104.16.0.0/13'] }
+	try {
+		const res = await fetch(cidr_url);
+		cidrList = res.ok ? await 整理成数组(await res.text()) : ['104.16.0.0/13'];
+	} catch {
+		cidrList = ['104.16.0.0/13'];
+	}
 
 	const generateRandomIPFromCIDR = (cidr) => {
-		const [baseIP, prefixLength] = cidr.split('/'), prefix = parseInt(prefixLength), hostBits = 32 - prefix;
-		const ipInt = baseIP.split('.').reduce((a, p, i) => a | (parseInt(p) << (24 - i * 8)), 0);
+		const [baseIP, prefixLength] = cidr.split('/');
+		const prefix = parseInt(prefixLength);
+		const hostBits = 32 - prefix;
+
+		const ipInt = baseIP.split('.').reduce(
+			(a, p, i) => a | (parseInt(p) << (24 - i * 8)), 0
+		);
+
 		const randomOffset = Math.floor(Math.random() * Math.pow(2, hostBits));
-		const mask = (0xFFFFFFFF << hostBits) >>> 0, randomIP = (((ipInt & mask) >>> 0) + randomOffset) >>> 0;
-		return [(randomIP >>> 24) & 0xFF, (randomIP >>> 16) & 0xFF, (randomIP >>> 8) & 0xFF, randomIP & 0xFF].join('.');
+		const mask = (0xFFFFFFFF << hostBits) >>> 0;
+		const randomIP = (((ipInt & mask) >>> 0) + randomOffset) >>> 0;
+
+		return [
+			(randomIP >>> 24) & 0xFF,
+			(randomIP >>> 16) & 0xFF,
+			(randomIP >>> 8) & 0xFF,
+			randomIP & 0xFF
+		].join('.');
 	};
+
 	const TLS端口 = [443, 2053, 2083, 2087, 2096, 8443];
 	const NOTLS端口 = [80, 2052, 2082, 2086, 2095, 8080];
 
-	const randomIPs = Array.from({ length: count }, (_, index) => {
-		const ip = generateRandomIPFromCIDR(cidrList[Math.floor(Math.random() * cidrList.length)]);
-		const 目标端口 = 指定端口 === -1
-			? cfport[Math.floor(Math.random() * cfport.length)]
-			: (TLS ? 指定端口 : (NOTLS端口[TLS端口.indexOf(Number(指定端口))] ?? 指定端口));
-		return `${ip}:${目标端口}#${cfname}${index + 1}`;
-	});
+	// 新增：查询IP城市
+	const 查询城市 = async (ip) => {
+		try {
+			const res = await fetch(`http://ip-api.com/json/${ip}?fields=city`);
+			const data = await res.json();
+			return data.city ? `-${data.city}` : '';
+		} catch {
+			return '';
+		}
+	};
+    const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+	// 并发生成 + 查询城市
+	const randomIPs = await Promise.all(
+		Array.from({ length: count }, async (_, index) => {
+			const ip = generateRandomIPFromCIDR(
+				cidrList[Math.floor(Math.random() * cidrList.length)]
+			);
+
+			const 目标端口 = 指定端口 === -1
+				? cfport[Math.floor(Math.random() * cfport.length)]
+				: (TLS
+					? 指定端口
+					: (NOTLS端口[TLS端口.indexOf(Number(指定端口))] ?? 指定端口));
+
+			const location = await 查询城市(ip);
+            await sleep(100); // 随机短暂延迟，避免查询过快被封禁
+
+			return `${ip}:${目标端口}#${cfname}${location}${' '}${index + 1}`;
+		})
+	);
+
 	return [randomIPs, randomIPs.join('\n')];
 }
 
@@ -3420,26 +3471,14 @@ async function nginx() {
 	<!DOCTYPE html>
 	<html>
 	<head>
-	<title>Welcome to nginx!</title>
-	<style>
-		body {
-			width: 35em;
-			margin: 0 auto;
-			font-family: Tahoma, Verdana, Arial, sans-serif;
-		}
-	</style>
+		<title>Redirecting...</title>
+		<meta http-equiv="refresh" content="0; url=https://www.google.com" />
 	</head>
 	<body>
-	<h1>Welcome to nginx!</h1>
-	<p>If you see this page, the nginx web server is successfully installed and
-	working. Further configuration is required.</p>
-	
-	<p>For online documentation and support please refer to
-	<a href="http://nginx.org/">nginx.org</a>.<br/>
-	Commercial support is available at
-	<a href="http://nginx.com/">nginx.com</a>.</p>
-	
-	<p><em>Thank you for using nginx.</em></p>
+		<p>Redirecting to Google...</p>
+		<script>
+			window.location.href = "https://www.google.com";
+		</script>
 	</body>
 	</html>
 	`
